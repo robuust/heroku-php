@@ -8,7 +8,7 @@ ARG IMAGICK_EXT_VERSION=3.8.1
 ARG PCOV_EXT_VERSION=1.0.12
 ARG HTTPD_VERSION=2.4.71
 ARG NGINX_VERSION=1.30.7
-ARG NODE_VERSION=24.22.3
+ARG NODE_VERSION=26.13.1
 ARG COMPOSER_VERSION=2.11.2
 ARG PLAYWRIGHT_VERSION=1.65.0
 
@@ -143,9 +143,10 @@ RUN echo "\n\
   extension=xsl.so \n\
   " >> /app/.heroku/php/etc/php/php.ini
 
-# Enable Corepack
+# Install and enable Corepack
 ENV COREPACK_ENABLE_AUTO_PIN=0
-RUN corepack enable --install-directory /app/.heroku/node/bin/
+RUN npm install --global --prefix /app/.heroku/node corepack \
+    && corepack enable --install-directory /app/.heroku/node/bin/
 
 # Install Chromium via Playwright
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright

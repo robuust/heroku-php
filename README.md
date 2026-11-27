@@ -22,6 +22,6 @@ the shared downloads; later installs or rebuilds download missing packages again
 * Nginx
 * PHP 8.5.x with Redis, Imagick and PCov
 * Composer 2
-* Node 24.x
+* Node 26.x
 * Yarn 4.x
 * Playwright 1.x with Chromium
