@@ -8,7 +8,7 @@ ARG OPENSWOOLE_EXT_VERSION=26.11.1
 ARG OPENSWOOLE_EXT_SHA256=0b3b05abfa1b57cc45fc303ec88c9eb33f5a4a90a7f7f125f960e009880d5f60
 ARG HTTPD_VERSION=2.4.71
 ARG NGINX_VERSION=1.30.7
-ARG NODE_VERSION=24.22.3
+ARG NODE_VERSION=26.13.1
 ARG COMPOSER_VERSION=2.11.2
 
 # Inherit from Heroku's stack
@@ -157,9 +157,10 @@ RUN echo "\n\
   extension=xsl.so \n\
   " >> /app/.heroku/php/etc/php/php.ini
 
-# Enable Corepack
+# Install and enable Corepack
 ENV COREPACK_ENABLE_AUTO_PIN=0
-RUN corepack enable --install-directory /app/.heroku/node/bin/
+RUN npm install --global --prefix /app/.heroku/node corepack \
+    && corepack enable --install-directory /app/.heroku/node/bin/
 
 # copy dep files first so Docker caches the install step if they don't change
 ONBUILD COPY composer.json composer.lock /app/user/
