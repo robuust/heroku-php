@@ -2,68 +2,76 @@ name: Docker
 
 on:
   push:
-    # Build and publish on branch pushes.
     branches:
       - '**'
 
-env:
-  IMAGE_NAME: heroku-php
+concurrency:
+  group: docker-publish-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  # Run tests.
-  # See also https://docs.docker.com/docker-hub/builds/automated-testing/
-  test:
-    runs-on: ubuntu-latest
+  build:
+    strategy:
+      matrix:
+        include:
+          - architecture: amd64
+            runner: ubuntu-24.04
+          - architecture: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
 
     steps:
       - uses: actions/checkout@v6
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.CR_PAT }}
 
-      - name: Set up QEMU        
-        uses: docker/setup-qemu-action@v4
-        
-      - name: Set up Docker Buildx        
-        uses: docker/setup-buildx-action@v4
-
-      - name: Run tests
+      - name: Build and push platform image by digest
+        env:
+          ARCHITECTURE: ${{ matrix.architecture }}
         run: |
-          docker buildx build . --file Dockerfile --platform=linux/amd64,linux/arm64
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          docker buildx build --platform "linux/$ARCHITECTURE" \
+            --output "type=image,name=$image,push-by-digest=true,name-canonical=true,push=true" \
+            --metadata-file build-metadata.json .
+          jq -er '."containerimage.digest"' build-metadata.json > "$ARCHITECTURE.digest"
 
-  # Push image to GitHub Packages.
-  # See also https://docs.docker.com/docker-hub/builds/
+      - uses: actions/upload-artifact@v6
+        with:
+          name: digest-${{ matrix.architecture }}
+          path: ${{ matrix.architecture }}.digest
+          if-no-files-found: error
+
   push:
-    # Ensure test job passes before pushing image.
-    needs: test
-
-    runs-on: ubuntu-latest
-    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-24.04
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: digest-*
+          path: digests
+          merge-multiple: true
 
-      - name: Set up QEMU        
-        uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.CR_PAT }}
 
-      - name: Set up Docker Buildx        
-        uses: docker/setup-buildx-action@v4
-
-      - name: Log into GitHub Container Registry
-        run: echo "${{ secrets.CR_PAT }}" | docker login https://ghcr.io -u ${{ github.actor }} --password-stdin
-
-      - name: Build & push image to GitHub Container Registry
+      - name: Publish multi-platform image
         run: |
-          IMAGE_ID=ghcr.io/${{ github.repository_owner }}/$IMAGE_NAME
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          version="${GITHUB_REF_NAME//\//-}"
+          if [[ "$version" == master ]]; then
+            version=latest
+          fi
 
-          # Change all uppercase to lowercase
-          IMAGE_ID=$(echo $IMAGE_ID | tr '[A-Z]' '[a-z]')
-
-          # Use branch/tag name as version tag.
-          VERSION="${{ github.ref_name }}"
-          VERSION=$(echo "$VERSION" | tr '/' '-')
-
-          # Use Docker `latest` tag convention
-          [ "$VERSION" == "master" ] && VERSION=latest
-
-          echo IMAGE_ID=$IMAGE_ID
-          echo VERSION=$VERSION
-
-          docker buildx build . --file Dockerfile --tag $IMAGE_ID:$VERSION --push --platform=linux/amd64,linux/arm64
+          amd64_digest=$(cat digests/amd64.digest)
+          arm64_digest=$(cat digests/arm64.digest)
+          docker buildx imagetools create --tag "$image:$version" \
+            "$image@$amd64_digest" "$image@$arm64_digest"
